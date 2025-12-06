@@ -1,0 +1,5 @@
+Q1: [Choix multiples] Quel age as-tu ? {=18 ~19 ~20;}
+Q2: [Vrai/Faux] La Terre est plate ? {=Faux ~Vrai;}
+Q3: [Mot manquant] La capitale de l'Italie est ____ . {=Rome;}
+Q4: [Numérique] 7 * 6 ? {=42;}
+Q5: [Question ouverte] Explique le cycle de l’eau. {=Réponse libre;}

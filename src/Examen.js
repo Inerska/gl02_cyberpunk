@@ -38,4 +38,40 @@ export default class Examen {
 
         return noDuplicate && n >= 15 && n <= 20;
     }
+
+    getStatsTypesQuestions() {
+    const typesPossibles = [
+        "Choix multiples",
+        "Vrai/Faux",
+        "Correspondance",
+        "Mot manquant",
+        "Numérique",
+        "Question ouverte",
+    ];
+
+    const counts = {};
+    typesPossibles.forEach(t => counts[t] = 0);
+
+    this.questions.forEach(q => {
+        if (counts.hasOwnProperty(q.type)) {
+            counts[q.type]++;
+        }
+    });
+
+    const total = this.questions.length;
+
+    const stats = {};
+    for (const type of typesPossibles) {
+        const nb = counts[type];
+        stats[type] = {
+            count: nb,
+            percentage: total > 0 ? (nb / total) * 100 : 0
+        };
+    }
+
+    return stats;
+}
+
+
+    
 }
