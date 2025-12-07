@@ -1,119 +1,177 @@
-import pkg from "@caporal/core";
-import helloAction from "./action/helloAction.js";
-
-import { loadQuestionBank } from "./QuestionBank.js";
-import ExamSession from "./ExamSession.js";
+import readline from "readline";
 import fs from "fs";
 
-const { program } = pkg;
+import { loadQuestionBank } from "./QuestionBank.js";
+import Examen from "./Examen.js";
+import ExamSession from "./ExamSession.js";
+import { sauvegarderExamenTravail, chargerExamenTravail } from "./ExamenRepository.js";
 
-// Banque et session
-const bank = loadQuestionBank();   // <-- bank = tableau de questions
+const bank = loadQuestionBank();
 let session = null;
 
-// ----------------------
-// new_exam
-// ----------------------
-program
-  .command("new_exam", "Crée un nouvel examen")
-  .argument("<id>", "Identifiant de l'examen")
-  .action(({ args, logger }) => {
-    session = new ExamSession(args.id);
-    logger.info(`Nouvel examen créé avec ID = ${args.id}`);
-  });
+// Génère un ID unique pour un examen
+function generateExamId() {
+  return "EX" + Date.now();
+}
 
-// ----------------------
-// list_bank
-// ----------------------
-program
-  .command("list_bank", "Liste toutes les questions disponibles")
-  .action(() => {
+// Interface utilisateur (console interactive)
+const rl = readline.createInterface({
+  input: process.stdin,
+  output: process.stdout
+});
 
+// Affiche les commandes disponibles
+function afficherAide() {
+  console.log(`
+COMMANDES DISPONIBLES :
+  new_exam               -> créer un nouvel examen
+  load_exam <id>         -> charger un examen sauvegardé (.json)
+  list_bank              -> afficher les questions disponibles
+  add <index>            -> ajouter une question
+  delete <index>         -> supprimer une question
+  save                   -> sauvegarder l'examen en cours (.json)
+  finish                 -> terminer et générer le fichier GIFT
+  help                   -> réafficher ce menu
+  quit                   -> quitter le programme
+  `);
+}
 
+console.log("=== MODE EXAMEN ===");
+afficherAide();
+
+rl.on("line", (input) => {
+  const args = input.trim().split(" ");
+  const cmd = args[0];
+
+  //---------------------------------------------------------
+  // new_exam → crée un nouvel examen en mémoire
+  //---------------------------------------------------------
+  if (cmd === "new_exam") {
+    const id = generateExamId();
+    session = new ExamSession(id);
+    console.log(`Nouvel examen créé avec ID = ${id}`);
+  }
+
+  //---------------------------------------------------------
+  // load_exam <id> → charge un .json existant
+  //---------------------------------------------------------
+  else if (cmd === "load_exam") {
+    const id = args[1];
+    if (!id) return console.log("Usage : load_exam <id>");
+
+    const exam = chargerExamenTravail(id);
+    if (!exam) return console.log("Aucun examen JSON trouvé avec cet ID.");
+
+    session = new ExamSession(id);
+    session.exam = exam;
+    console.log(`Examen ${id} chargé. (${session.count()} questions)`);
+  }
+
+  //---------------------------------------------------------
+  // list_bank → affiche la banque de questions
+  //---------------------------------------------------------
+  else if (cmd === "list_bank") {
     bank.forEach((q, i) => {
       console.log(`${i} - ${q.enonce}`);
     });
-  });
+  }
 
+  //---------------------------------------------------------
+  // add <index>
+  //---------------------------------------------------------
+  else if (cmd === "add") {
+    if (!session) return console.log("Aucun examen en cours.");
 
-// ----------------------
-// add
-// ----------------------
-program
-  .command("add", "Ajoute une question par son index")
-  .argument("<index>", "Index de la question dans la banque")
-  .action(({ args, logger }) => {
-
-    if (!session) {
-      logger.error("Aucun examen en cours. Utilise new_exam <id> d'abord.");
-      return;
-    }
-
-    const index = parseInt(args.index);
+    const index = parseInt(args[1]);
     if (isNaN(index) || index < 0 || index >= bank.length) {
-      logger.error("Index invalide.");
-      return;
+      return console.log("Index invalide.");
+    }
+    const ok = session.addQuestion(bank[index]);
+    if (!ok) console.log("Cette question est déjà dans l'examen.");
+    else console.log("Question ajoutée.");
+
+    console.log(`-> ${session.count()} questions dans l'examen.`);
+  }
+
+  //---------------------------------------------------------
+  // delete <index>
+  //---------------------------------------------------------
+  else if (cmd === "delete") {
+    if (!session) return console.log("Aucun examen en cours.");
+
+    const index = parseInt(args[1]);
+    if (!session.deleteQuestion(index)) {
+      return console.log("Index invalide.");
     }
 
-    const q = bank[index];
-    const ok = session.addQuestion(q);
+    console.log("Question supprimée.");
+    console.log(`-> ${session.count()} questions dans l'examen.`);
+  }
 
-    if (!ok) {
-      logger.warn("Cette question est déjà dans l'examen.");
-    } else {
-      logger.info("Question ajoutée !");
+  //---------------------------------------------------------
+  // save → enregistre .json
+  //---------------------------------------------------------
+  else if (cmd === "save") {
+    if (!session) return console.log("Aucun examen en cours.");
+
+    sauvegarderExamenTravail(session.exam);
+    console.log(`Examen sauvegardé dans data/exam_${session.exam.id}.json`);
+  }
+
+  //---------------------------------------------------------
+  // finish → vérifie + génère GIFT
+  //---------------------------------------------------------
+  else if (cmd === "finish") {
+    if (!session) return console.log("Aucun examen en cours.");
+
+    if (!session.isValid()) {
+      return console.log(
+        `Examen NON conforme : il doit contenir entre 15 et 20 questions uniques.`
+      );
     }
 
-    console.log(`-> L'examen contient ${session.count()} questions.`);
+    const out = session.toGiftString();
+    fs.writeFileSync(`data/exam_${session.exam.id}.gift`, out, "utf8");
+    console.log(`Examen finalisé : data/exam_${session.exam.id}.gift`);
+  }
+//---------------------------------------------------------
+// stats → affiche l'histogramme ASCII
+//---------------------------------------------------------
+else if (cmd === "stats") {
+  if (!session) {
+    console.log("Aucun examen en cours.");
+    return;
+  }
+
+  import("./histogrammeExam.js").then(({ buildAsciiHistogram }) => {
+    const stats = session.exam.getStatsTypesQuestions();
+    const ascii = buildAsciiHistogram(stats);
+    console.log("\n=== STATISTIQUES DE L'EXAMEN ===\n");
+    console.log(ascii);
+  }).catch(err => {
+    console.error("Erreur lors de l'affichage des statistiques :", err);
   });
+}
 
-// ----------------------
-// delete
-// ----------------------
-program
-  .command("delete", "Supprime une question de l'examen")
-  .argument("<index>", "Index de la question dans l'examen")
-  .action(({ args, logger }) => {
+  //---------------------------------------------------------
+  // help
+  //---------------------------------------------------------
+  else if (cmd === "help") {
+    afficherAide();
+  }
 
-    if (!session) {
-      logger.error("Aucun examen en cours.");
-      return;
-    }
+  //---------------------------------------------------------
+  // quit
+  //---------------------------------------------------------
+  else if (cmd === "quit") {
+    console.log("Fermeture.");
+    rl.close();
+  }
 
-    const index = parseInt(args.index);
-    const ok = session.deleteQuestion(index);
-
-    if (!ok) {
-      logger.error("Index invalide.");
-      return;
-    }
-
-    logger.info("Question supprimée.");
-    console.log(`-> L'examen contient ${session.count()} questions.`);
-  });
-
-// ----------------------
-// save
-// ----------------------
-program
-  .command("save", "Sauvegarde l'examen au format GIFT")
-  .action(({ logger }) => {
-
-    if (!session) {
-      logger.error("Aucun examen en cours.");
-      return;
-    }
-
-    const output = session.toGiftString();
-    fs.writeFileSync(`exam_${session.exam.id}.gift`, output, "utf8");
-
-    logger.info(`Examen sauvegardé dans exam_${session.exam.id}.gift`);
-  });
-
-// garder ton hello
-program
-  .command("hello", "Say hello")
-  .action(helloAction);
-
-
-program.run();
+  //---------------------------------------------------------
+  // commande inconnue
+  //---------------------------------------------------------
+  else {
+    console.log("Commande inconnue. Tape 'help'.");
+  }
+});

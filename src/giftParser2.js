@@ -2,7 +2,9 @@ import fs from "fs";
 import path from "path";
 import Question from "./Question.js";
 
-
+/* -----------------------------
+   Étape 1 : segmentation du fichier
+----------------------------- */
 function segmenterFichierGift(texte) {
   const lignes = texte.split(/\r?\n/);
   const blocs = [];
@@ -12,7 +14,7 @@ function segmenterFichierGift(texte) {
   for (const ligne of lignes) {
     const trimmed = ligne.trim();
 
-
+    // Nouveau bloc ::titre::
     if (trimmed.startsWith("::") && trimmed.includes("::")) {
       if (courant) blocs.push(courant);
 
@@ -23,7 +25,7 @@ function segmenterFichierGift(texte) {
       continue;
     }
 
-
+    // Ajout de contenu
     if (courant) {
       courant.contenu.push(trimmed);
     }
@@ -34,36 +36,38 @@ function segmenterFichierGift(texte) {
   return blocs;
 }
 
-
+/* -----------------------------
+   Extraction du bloc { ... }
+----------------------------- */
 function extraireBlocReponses(contenu) {
   const texte = contenu.join(" ");
-
   const debut = texte.indexOf("{");
   const fin = texte.lastIndexOf("}");
 
   if (debut === -1 || fin === -1) return null;
-
   return texte.slice(debut + 1, fin).trim();
 }
 
+/* -----------------------------
+   Détection du type
+----------------------------- */
+function identifierType(brut) {
+  if (!brut) return "Non reconnu";
 
-function identifierType(reponseBrute) {
-  if (!reponseBrute) return "Non reconnu";
+  if (brut.includes("->")) return "Correspondance";
+  if (brut.includes("TRUE") || brut.includes("FALSE")) return "Vrai/Faux";
+  if (brut.includes(":MC:")) return "Choix multiples";
+  if (brut.includes(":SA:")) return "Réponse courte";
+  if (brut.startsWith("#")) return "Numérique";
 
-  if (reponseBrute.includes("->")) return "Correspondance";
-  if (reponseBrute.includes("TRUE") || reponseBrute.includes("FALSE")) return "Vrai/Faux";
-  if (reponseBrute.includes(":MC:")) return "Choix multiples";
-  if (reponseBrute.includes(":SA:")) return "Réponse courte";
-  if (reponseBrute.startsWith("#")) return "Numérique";
-
-
-  if (reponseBrute.includes("~") || reponseBrute.includes("=")) {
-    return "Choix multiples";
-  }
+  if (brut.includes("=") || brut.includes("~")) return "Choix multiples";
 
   return "Autre";
 }
 
+/* -----------------------------
+   Analyse des réponses
+----------------------------- */
 function analyserReponses(type, bloc) {
   if (!bloc) return { toutes: [], bonnes: [] };
 
@@ -71,20 +75,22 @@ function analyserReponses(type, bloc) {
   const toutes = [];
   const bonnes = [];
 
-  for (let ligne of lignes) {
-    if (!ligne) continue;
+  for (let l of lignes) {
+    if (!l) continue;
 
-    const correcte = ligne.startsWith("=");
-    const texte = ligne.replace(/^=/, "").trim();
+    const ok = l.startsWith("=");
+    const texte = l.replace(/^=/, "").trim();
 
     toutes.push(texte);
-    if (correcte) bonnes.push(texte);
+    if (ok) bonnes.push(texte);
   }
 
   return { toutes, bonnes };
 }
 
-
+/* -----------------------------
+   Nettoyage de l’énoncé
+----------------------------- */
 function nettoyerEnonce(contenu) {
   const texte = contenu.join(" ");
   return texte
@@ -93,13 +99,22 @@ function nettoyerEnonce(contenu) {
     .trim();
 }
 
-
+/* -----------------------------
+   Construction d'une Question
+----------------------------- */
 function construireQuestion(bloc, fichier) {
+
+  // Vérification bloc { ... }
+  const texteComplet = bloc.contenu.join(" ");
+  if (!texteComplet.includes("{") || !texteComplet.includes("}")) {
+    return null;
+  }
+
   const blocReponses = extraireBlocReponses(bloc.contenu);
   const type = identifierType(blocReponses);
-  const reponses = analyserReponses(type, blocReponses);
+  const rep = analyserReponses(type, blocReponses);
 
-  if (reponses.toutes.length === 0) return null;
+  if (rep.toutes.length === 0) return null;
 
   const enonce = nettoyerEnonce(bloc.contenu);
 
@@ -108,14 +123,17 @@ function construireQuestion(bloc, fichier) {
     type,
     "anglais",
     "prof",
-    reponses.toutes,
-    reponses.bonnes
+    rep.toutes,
+    rep.bonnes
   );
+
   q.sourceFile = fichier;
   return q;
 }
 
-
+/* -----------------------------
+   Lecture d'un fichier GIFT
+----------------------------- */
 export function interpreterGift(filePath) {
   const txt = fs.readFileSync(filePath, "utf8");
   const blocs = segmenterFichierGift(txt);
@@ -127,7 +145,9 @@ export function interpreterGift(filePath) {
   return questions;
 }
 
-
+/* -----------------------------
+   Lecture de tous les fichiers .gift
+----------------------------- */
 export function chargerBanqueQuestions(dossier = "data") {
   const fichiers = fs.readdirSync(dossier);
   let resultat = [];

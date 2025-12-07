@@ -1,3 +1,6 @@
+import Question from "./Question.js";
+
+
 export default class Examen {
     constructor(id) {
         this.id = id;               // ID unique de l'examen
@@ -72,6 +75,38 @@ export default class Examen {
     return stats;
 }
 
+    // Sérialisation de l'examen en JSON (pour /save)
+    serialize() {
+        return JSON.stringify({
+            id: this.id,
+            questions: this.questions.map(q => ({
+                enonce: q.enonce,
+                type: q.type,
+                matiere: q.matiere,
+                auteur: q.auteur,
+                reponses: q.reponses,
+                reponsesCorrectes: q.reponsesCorrectes
+            }))
+        }, null, 2);
+    }
+
+    // Reconstruction d'un Examen à partir de données JSON
+    static fromJSON(json) {
+        const data = typeof json === "string" ? JSON.parse(json) : json;
+
+        const exam = new Examen(data.id);
+        exam.questions = (data.questions || []).map(
+            q => new Question(
+                q.enonce,
+                q.type,
+                q.matiere,
+                q.auteur,
+                q.reponses,
+                q.reponsesCorrectes
+            )
+        );
+        return exam;
+    }
 
     
 }
